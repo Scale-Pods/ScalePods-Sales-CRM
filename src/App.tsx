@@ -1,0 +1,518 @@
+import { useEffect, useState } from 'react';
+import { ActivityGateModal } from './components/ActivityGateModal';
+import { CallQueueModal } from './components/CallQueueModal';
+import { CommandPalette } from './components/CommandPalette';
+import { LeadDetailDrawer } from './components/LeadDetailDrawer';
+import { PipelineDealModal } from './components/PipelineDealModal';
+import { Sidebar } from './components/Sidebar';
+import { AppNotification, TopBar } from './components/TopBar';
+import { INITIAL_ACTIVITIES, INITIAL_LEADS, INITIAL_PIPELINE_DEALS, INITIAL_PROFILES } from './data/mockData';
+import { n8nApi } from './lib/n8n';
+import { isSupabaseConfigured, supabase } from './lib/supabase';
+import { DashboardView } from './pages/DashboardView';
+import { FunnelMeetingsView } from './pages/FunnelMeetingsView';
+import { LeadsView } from './pages/LeadsView';
+import { LoginView } from './pages/LoginView';
+import { PipelineView } from './pages/PipelineView';
+import { ActivitiesView, IntegrationsView } from './pages/PlaceholderViews';
+import { ReportsView, RevenueView } from './pages/RevenueReportsView';
+import { SettingsView, TargetsKraView } from './pages/TargetsSettingsView';
+import { TeamAccountabilityView } from './pages/TeamAccountabilityView';
+import { ActivityType, Lead, LeadActivity, LeadOutcome, NavSection, PipelineDeal, PipelineStage, Profile, UserRole } from './types/crm';
+
+const ROLE_ALLOWED_SECTIONS: Record<UserRole, NavSection[]> = {
+  manager: [
+    'dashboard', 'leads', 'enriched_leads', 'activities', 'meetings',
+    'pipeline', 'revenue', 'targets_kra', 'team', 'reports', 'integrations', 'settings',
+  ],
+  lead_gen_admin: ['dashboard', 'leads', 'enriched_leads', 'team', 'integrations'],
+  sales_rep: ['dashboard', 'leads', 'activities', 'meetings', 'pipeline', 'targets_kra'],
+};
+
+export function App() {
+  const [profiles, setProfiles] = useState<Profile[]>(INITIAL_PROFILES);
+  const [currentUser, setCurrentUser] = useState<Profile | null>(null);
+  const [authChecking, setAuthChecking] = useState(isSupabaseConfigured);
+  const [activeSection, setActiveSection] = useState<NavSection>('dashboard');
+  const [leads, setLeads] = useState<Lead[]>(INITIAL_LEADS);
+  const [activities, setActivities] = useState<LeadActivity[]>(INITIAL_ACTIVITIES);
+  const [deals, setDeals] = useState<PipelineDeal[]>(INITIAL_PIPELINE_DEALS);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [toast, setToast] = useState<string | null>(null);
+
+  const [activityModal, setActivityModal] = useState<{ lead: Lead; defaultOutcome?: LeadOutcome } | null>(null);
+  const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
+  const [callQueueLeads, setCallQueueLeads] = useState<Lead[] | null>(null);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [editingDeal, setEditingDeal] = useState<PipelineDeal | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) {
+      setAuthChecking(false);
+      return;
+    }
+
+    supabase.auth.getSession().then(async ({ data }) => {
+      if (data.session?.user) {
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', data.session.user.id)
+          .single();
+        if (profile) setCurrentUser(profile as Profile);
+      }
+      setAuthChecking(false);
+    });
+  }, []);
+
+  const notify = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 4000);
+  };
+
+  const exportLeadsCsv = (rows: Lead[]) => {
+    const headers = ['Name', 'Company', 'Email', 'Phone', 'Source', 'Enriched', 'Stage', 'Calls', 'Next Follow-Up'];
+    const csvRows = [
+      headers.join(','),
+      ...rows.map((l) =>
+        [
+          l.full_name,
+          l.company_name || '',
+          l.email || '',
+          l.phone || '',
+          l.source,
+          l.is_enriched ? 'Yes' : 'No',
+          l.stage,
+          l.call_count,
+          l.next_followup_at || '',
+        ]
+          .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+          .join(',')
+      ),
+    ];
+    const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `scalepods-leads-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    notify(`Exported ${rows.length} lead(s) to CSV.`);
+  };
+
+  const applyActivityUpdate = (
+    targetLead: Lead,
+    payload: {
+      activity_type: ActivityType;
+      outcome: LeadOutcome;
+      comment: string;
+      next_followup_at: string;
+    }
+  ) => {
+    if (!currentUser) return;
+    const newActivity: LeadActivity = {
+      id: `act-${Date.now()}`,
+      lead_id: targetLead.id,
+      user_id: currentUser.id,
+      user_name: currentUser.full_name,
+      ...payload,
+      created_at: new Date().toISOString(),
+    };
+    setActivities((prev) => [newActivity, ...prev]);
+
+    let nextStage = targetLead.stage;
+    if (payload.outcome === 'meeting_booked') nextStage = 'meeting_booked';
+    else if (payload.outcome === 'moved_to_funnel' || payload.outcome === 'follow_up_scheduled') nextStage = 'funnel';
+    else if (payload.outcome === 'moved_to_pipeline') nextStage = 'pipeline';
+    else if (payload.outcome === 'not_interested' || payload.outcome === 'lost') nextStage = 'closed_lost';
+
+    setLeads((prev) =>
+      prev.map((l) =>
+        l.id === targetLead.id
+          ? {
+              ...l,
+              call_count: payload.activity_type === 'call' ? l.call_count + 1 : l.call_count,
+              last_call_at: payload.activity_type === 'call' ? new Date().toISOString() : l.last_call_at,
+              last_activity_at: new Date().toISOString(),
+              last_outcome: payload.outcome,
+              next_followup_at: payload.next_followup_at,
+              is_inactive: false,
+              stage: nextStage,
+            }
+          : l
+      )
+    );
+
+    if (nextStage === 'pipeline' && !deals.some((d) => d.lead_id === targetLead.id)) {
+      setDeals((prev) => [
+        {
+          id: `deal-${Date.now()}`,
+          lead_id: targetLead.id,
+          owner_id: targetLead.assigned_to || currentUser.id,
+          pipeline_stage: 'intro_meeting_done',
+          expected_revenue: 0,
+          frontend_link: null,
+          proposal_link: null,
+          created_at: new Date().toISOString(),
+        },
+        ...prev,
+      ]);
+    }
+    notify(`Updated ${targetLead.full_name} and logged activity.`);
+  };
+
+  const handleActivitySubmit = (payload: {
+    activity_type: ActivityType;
+    outcome: LeadOutcome;
+    comment: string;
+    next_followup_at: string;
+  }) => {
+    if (!activityModal) return;
+    applyActivityUpdate(activityModal.lead, payload);
+    setActivityModal(null);
+  };
+
+  const handleEnrichSelected = async (leadIds: string[]) => {
+    const selected = leads.filter((l) => leadIds.includes(l.id));
+    await n8nApi.enrichLeads(selected, currentUser.id).catch(() => null);
+    setLeads((prev) =>
+      prev.map((l) =>
+        leadIds.includes(l.id)
+          ? { ...l, is_enriched: true, enrichment_provider: 'prospeo', enriched_at: new Date().toISOString() }
+          : l
+      )
+    );
+    notify(`Triggered Prospeo/Lusha enrichment for ${leadIds.length} lead(s).`);
+  };
+
+  const handleAssignSelected = (leadIds: string[], repId: string) => {
+    const rep = profiles.find((p) => p.id === repId);
+    if (rep?.is_assignment_locked) {
+      notify(`Blocked: ${rep.full_name} is locked due to accountability/conversion threshold.`);
+      return;
+    }
+    setLeads((prev) =>
+      prev.map((l) =>
+        leadIds.includes(l.id) ? { ...l, assigned_to: repId, assigned_at: new Date().toISOString() } : l
+      )
+    );
+    notify(`Assigned ${leadIds.length} lead(s) to ${rep?.full_name}.`);
+  };
+
+  const handleOverrideLock = (repId: string) => {
+    setProfiles((prev) =>
+      prev.map((p) =>
+        p.id === repId ? { ...p, is_enrichment_locked: false, is_assignment_locked: false } : p
+      )
+    );
+    notify('Manager manual override applied. Rep unlocked.');
+  };
+
+  const handleSignOut = async () => {
+    if (isSupabaseConfigured && supabase) {
+      await supabase.auth.signOut();
+    }
+    setCurrentUser(null);
+    setActiveSection('dashboard');
+  };
+
+  if (authChecking) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] text-sm text-slate-500">
+        Checking session...
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return (
+      <LoginView
+        demoProfiles={profiles}
+        onLoginSuccess={(profile) => {
+          setCurrentUser(profile);
+          setActiveSection('dashboard');
+        }}
+      />
+    );
+  }
+
+  const allowedSections = ROLE_ALLOWED_SECTIONS[currentUser.role];
+  const safeSection: NavSection = allowedSections.includes(activeSection) ? activeSection : 'dashboard';
+
+  const repCount = profiles.filter((p) => p.role === 'sales_rep').length;
+  const lockedCount = profiles.filter((p) => p.role === 'sales_rep' && p.is_assignment_locked).length;
+
+  const notifications: AppNotification[] = [];
+  if (currentUser.role !== 'lead_gen_admin') {
+    const missingDeals = deals.filter(
+      (d) =>
+        (!d.frontend_link || !d.proposal_link) &&
+        (currentUser.role === 'manager' || d.owner_id === currentUser.id)
+    );
+    if (missingDeals.length > 0) {
+      notifications.push({
+        id: 'notif-proposal',
+        title: `Proposal Nudge: ${missingDeals.length} deal(s) missing assets`,
+        detail: 'Attach Frontend Link & Proposal Link in Pipeline.',
+        targetSection: 'pipeline',
+      });
+    }
+  }
+  if (lockedCount > 0 && currentUser.role === 'manager') {
+    notifications.push({
+      id: 'notif-locked',
+      title: `${lockedCount} sales rep(s) auto-locked`,
+      detail: 'Enrichment health < 40% or conversion below target.',
+      targetSection: 'team',
+    });
+  }
+  const overdueCount = leads.filter(
+    (l) =>
+      l.next_followup_at &&
+      new Date(l.next_followup_at).getTime() < Date.now() &&
+      (currentUser.role !== 'sales_rep' || l.assigned_to === currentUser.id)
+  ).length;
+  if (overdueCount > 0) {
+    notifications.push({
+      id: 'notif-overdue',
+      title: `${overdueCount} overdue follow-up(s)`,
+      detail: 'Review leads with past-due next follow-up dates.',
+      targetSection: 'leads',
+    });
+  }
+
+  return (
+    <div className="min-h-screen flex bg-[#F8FAFC]">
+      <Sidebar
+        activeSection={safeSection}
+        onSelect={(sec) => {
+          if (allowedSections.includes(sec)) setActiveSection(sec);
+        }}
+        role={currentUser.role}
+        isDemoMode={!isSupabaseConfigured}
+        pipelineCount={deals.length}
+        lockedCount={lockedCount}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+      />
+
+      <div className="flex-1 flex flex-col min-w-0">
+        <TopBar
+          profiles={profiles}
+          currentUser={currentUser}
+          isDemoMode={!isSupabaseConfigured}
+          onSwitchUser={(p) => {
+            setCurrentUser(p);
+            setActiveSection('dashboard');
+          }}
+          onSignOut={handleSignOut}
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
+          onOpenCommandPalette={() => setCommandOpen(true)}
+          notifications={notifications}
+          onNavigate={(sec) => {
+            if (allowedSections.includes(sec)) setActiveSection(sec);
+          }}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          repCount={repCount}
+        />
+
+        <main className="p-4 sm:p-6 max-w-[1440px] w-full mx-auto">
+          {safeSection === 'dashboard' && (
+            <DashboardView
+              currentUser={currentUser}
+              profiles={profiles}
+              leads={leads}
+              activities={activities}
+              deals={deals}
+              onNavigateToTeam={() => setActiveSection('team')}
+              onNavigateToPipeline={() => setActiveSection('pipeline')}
+            />
+          )}
+
+          {(safeSection === 'leads' || safeSection === 'enriched_leads') && (
+            <LeadsView
+              currentUser={currentUser}
+              profiles={profiles}
+              leads={leads}
+              initialTab={safeSection === 'enriched_leads' ? 'enriched' : 'all'}
+              searchQuery={searchQuery}
+              onSelectLead={(lead) => setSelectedLead(lead)}
+              onLogActivity={(lead) => setActivityModal({ lead })}
+              onStartCallQueue={(queue) => setCallQueueLeads(queue)}
+              onExportCsv={(rows) => exportLeadsCsv(rows)}
+              onEnrichSelected={handleEnrichSelected}
+              onAssignSelected={handleAssignSelected}
+              onSubmitApolloLink={async (url, country, industry) => {
+                await n8nApi.submitApolloLink(url, country, industry).catch(() => null);
+                notify('Apollo link sent to n8n AmpleLeads workflow (24–48h processing).');
+              }}
+            />
+          )}
+
+          {safeSection === 'meetings' && (
+            <FunnelMeetingsView
+              currentUser={currentUser}
+              profiles={profiles}
+              leads={leads}
+              activities={activities}
+              onLogActivity={(lead) => setActivityModal({ lead })}
+              onMoveToPipeline={(lead) =>
+                setActivityModal({ lead, defaultOutcome: 'moved_to_pipeline' })
+              }
+            />
+          )}
+
+          {safeSection === 'pipeline' && (
+            <PipelineView
+              currentUser={currentUser}
+              profiles={profiles}
+              leads={leads}
+              deals={deals}
+              onEditDeal={(deal) => setEditingDeal(deal)}
+              onMoveDealStage={(dealId: string, newStage: PipelineStage) => {
+                setDeals((prev) =>
+                  prev.map((d) => (d.id === dealId ? { ...d, pipeline_stage: newStage } : d))
+                );
+                notify(`Deal moved to ${newStage.replace(/_/g, ' ')}.`);
+              }}
+              onMoveBackToFunnel={(lead) =>
+                setActivityModal({ lead, defaultOutcome: 'moved_to_funnel' })
+              }
+            />
+          )}
+
+          {safeSection === 'team' && (
+            <TeamAccountabilityView
+              currentUser={currentUser}
+              profiles={profiles}
+              onOverrideLock={handleOverrideLock}
+            />
+          )}
+
+          {safeSection === 'activities' && <ActivitiesView activities={activities} />}
+          {safeSection === 'integrations' && <IntegrationsView />}
+          {safeSection === 'revenue' && <RevenueView leads={leads} deals={deals} />}
+          {safeSection === 'reports' && <ReportsView profiles={profiles} leads={leads} deals={deals} />}
+          {safeSection === 'targets_kra' && (
+            <TargetsKraView
+              currentUser={currentUser}
+              profiles={profiles}
+              onUpdateTarget={(repId, newTarget) => {
+                setProfiles((prev) =>
+                  prev.map((p) => (p.id === repId ? { ...p, conversion_target: newTarget } : p))
+                );
+                notify(`Updated conversion target to ${newTarget}%.`);
+              }}
+            />
+          )}
+          {safeSection === 'settings' && (
+            <SettingsView
+              profiles={profiles}
+              onAddRep={(fullName, email) => {
+                const newRep: Profile = {
+                  id: `rep-${Date.now()}`,
+                  full_name: fullName,
+                  email,
+                  role: 'sales_rep',
+                  enrichment_health: 100,
+                  conversion_target: 30,
+                  current_conversion_rate: 0,
+                  is_enrichment_locked: false,
+                  is_assignment_locked: false,
+                  is_active: true,
+                };
+                setProfiles((prev) => [...prev, newRep]);
+                notify(`Added ${fullName} to Sales Team.`);
+              }}
+            />
+          )}
+        </main>
+      </div>
+
+      {selectedLead && (
+        <LeadDetailDrawer
+          lead={leads.find((l) => l.id === selectedLead.id) || selectedLead}
+          rep={profiles.find((p) => p.id === selectedLead.assigned_to)}
+          activities={activities}
+          onClose={() => setSelectedLead(null)}
+          onLogActivity={(lead) => {
+            setSelectedLead(null);
+            setActivityModal({ lead });
+          }}
+        />
+      )}
+
+      {activityModal && (
+        <ActivityGateModal
+          lead={activityModal.lead}
+          defaultOutcome={activityModal.defaultOutcome}
+          onClose={() => setActivityModal(null)}
+          onSubmit={handleActivitySubmit}
+        />
+      )}
+
+      {editingDeal && (
+        <PipelineDealModal
+          deal={editingDeal}
+          lead={leads.find((l) => l.id === editingDeal.lead_id)}
+          onClose={() => setEditingDeal(null)}
+          onSave={(updated) => {
+            setDeals((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
+            setEditingDeal(null);
+            notify('Pipeline deal updated.');
+          }}
+        />
+      )}
+
+      {callQueueLeads && (
+        <CallQueueModal
+          leads={callQueueLeads}
+          onClose={() => setCallQueueLeads(null)}
+          onLogAndNext={(lead, payload) => applyActivityUpdate(lead, payload)}
+        />
+      )}
+
+      <CommandPalette
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        leads={
+          currentUser.role === 'sales_rep'
+            ? leads.filter((l) => l.assigned_to === currentUser.id)
+            : leads
+        }
+        allowedSections={allowedSections}
+        role={currentUser.role}
+        onNavigate={(sec) => setActiveSection(sec)}
+        onSelectLead={(lead) => setSelectedLead(lead)}
+        onExportCsv={() =>
+          exportLeadsCsv(
+            currentUser.role === 'sales_rep'
+              ? leads.filter((l) => l.assigned_to === currentUser.id)
+              : leads
+          )
+        }
+      />
+
+      {toast && (
+        <div className="fixed bottom-5 right-5 bg-slate-900 text-white text-xs font-medium px-4 py-3 rounded-xl shadow-lg z-50">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;

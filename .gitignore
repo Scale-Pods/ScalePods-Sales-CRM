@@ -1,0 +1,15 @@
+# Dependencies & build
+node_modules/
+dist/
+.vite/
+
+# Environment variables (keep secrets local)
+.env
+.env.local
+
+# Exclude n8n workflows folder from GitHub push
+n8n/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
