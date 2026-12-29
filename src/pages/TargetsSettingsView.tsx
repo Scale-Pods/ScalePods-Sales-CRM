@@ -131,7 +131,7 @@ export function SettingsView({
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="kabir@scalepods.ai"
+              placeholder="kabir@scalepods.co"
               className="w-full text-sm border border-slate-200 rounded-xl px-3 py-2"
             />
             <button

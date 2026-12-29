@@ -35,7 +35,10 @@ export function LoginView({ demoProfiles, onLoginSuccess }: LoginViewProps) {
           .eq('id', data.user.id)
           .single();
 
-        if (profErr || !profile) {
+        if (profErr) {
+          throw new Error(`Signed in, but profile query failed: ${profErr.message}`);
+        }
+        if (!profile) {
           throw new Error('Signed in, but no profile/role found in public.profiles.');
         }
         onLoginSuccess(profile as Profile);
@@ -45,7 +48,7 @@ export function LoginView({ demoProfiles, onLoginSuccess }: LoginViewProps) {
         );
         if (!matched) {
           throw new Error(
-            'Demo Mode: Use one of the ScalePods emails below (e.g. adnan@scalepods.ai, palki@scalepods.ai, divit@scalepods.ai).'
+            'Demo Mode: Use one of the ScalePods emails below (e.g. adnan@scalepods.co, palki@scalepods.co, divit@scalepods.co).'
           );
         }
         onLoginSuccess(matched);
@@ -88,7 +91,7 @@ export function LoginView({ demoProfiles, onLoginSuccess }: LoginViewProps) {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@scalepods.ai"
+                placeholder="name@scalepods.co"
                 className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
               />
             </div>

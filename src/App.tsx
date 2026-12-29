@@ -30,13 +30,13 @@ const ROLE_ALLOWED_SECTIONS: Record<UserRole, NavSection[]> = {
 };
 
 export function App() {
-  const [profiles, setProfiles] = useState<Profile[]>(INITIAL_PROFILES);
+  const [profiles, setProfiles] = useState<Profile[]>(isSupabaseConfigured ? [] : INITIAL_PROFILES);
   const [currentUser, setCurrentUser] = useState<Profile | null>(null);
   const [authChecking, setAuthChecking] = useState(isSupabaseConfigured);
   const [activeSection, setActiveSection] = useState<NavSection>('dashboard');
-  const [leads, setLeads] = useState<Lead[]>(INITIAL_LEADS);
-  const [activities, setActivities] = useState<LeadActivity[]>(INITIAL_ACTIVITIES);
-  const [deals, setDeals] = useState<PipelineDeal[]>(INITIAL_PIPELINE_DEALS);
+  const [leads, setLeads] = useState<Lead[]>(isSupabaseConfigured ? [] : INITIAL_LEADS);
+  const [activities, setActivities] = useState<LeadActivity[]>(isSupabaseConfigured ? [] : INITIAL_ACTIVITIES);
+  const [deals, setDeals] = useState<PipelineDeal[]>(isSupabaseConfigured ? [] : INITIAL_PIPELINE_DEALS);
   const [searchQuery, setSearchQuery] = useState('');
   const [toast, setToast] = useState<string | null>(null);
 
@@ -77,6 +77,26 @@ export function App() {
     });
   }, []);
 
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase || !currentUser) return;
+
+    const loadLiveData = async () => {
+      const [profRes, leadsRes, actRes, dealsRes] = await Promise.all([
+        supabase.from('profiles').select('*').order('full_name'),
+        supabase.from('leads').select('*').order('created_at', { ascending: false }),
+        supabase.from('lead_activities').select('*').order('created_at', { ascending: false }).limit(200),
+        supabase.from('pipeline_deals').select('*').order('created_at', { ascending: false }),
+      ]);
+
+      if (profRes.data) setProfiles(profRes.data as Profile[]);
+      if (leadsRes.data) setLeads(leadsRes.data as Lead[]);
+      if (actRes.data) setActivities(actRes.data as LeadActivity[]);
+      if (dealsRes.data) setDeals(dealsRes.data as PipelineDeal[]);
+    };
+
+    loadLiveData();
+  }, [currentUser?.id]);
+
   const notify = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 4000);
@@ -112,7 +132,7 @@ export function App() {
     notify(`Exported ${rows.length} lead(s) to CSV.`);
   };
 
-  const applyActivityUpdate = (
+  const applyActivityUpdate = async (
     targetLead: Lead,
     payload: {
       activity_type: ActivityType;
@@ -122,15 +142,37 @@ export function App() {
     }
   ) => {
     if (!currentUser) return;
-    const newActivity: LeadActivity = {
-      id: `act-${Date.now()}`,
-      lead_id: targetLead.id,
-      user_id: currentUser.id,
-      user_name: currentUser.full_name,
-      ...payload,
-      created_at: new Date().toISOString(),
-    };
-    setActivities((prev) => [newActivity, ...prev]);
+
+    if (isSupabaseConfigured && supabase) {
+      const { data: insertedAct, error: actErr } = await supabase
+        .from('lead_activities')
+        .insert({
+          lead_id: targetLead.id,
+          user_id: currentUser.id,
+          activity_type: payload.activity_type,
+          outcome: payload.outcome,
+          comment: payload.comment,
+          next_followup_at: payload.next_followup_at,
+        })
+        .select('*')
+        .single();
+
+      if (actErr) {
+        notify(`Error saving activity: ${actErr.message}`);
+        return;
+      }
+      if (insertedAct) setActivities((prev) => [insertedAct as LeadActivity, ...prev]);
+    } else {
+      const newActivity: LeadActivity = {
+        id: `act-${Date.now()}`,
+        lead_id: targetLead.id,
+        user_id: currentUser.id,
+        user_name: currentUser.full_name,
+        ...payload,
+        created_at: new Date().toISOString(),
+      };
+      setActivities((prev) => [newActivity, ...prev]);
+    }
 
     let nextStage = targetLead.stage;
     if (payload.outcome === 'meeting_booked') nextStage = 'meeting_booked';
@@ -156,19 +198,33 @@ export function App() {
     );
 
     if (nextStage === 'pipeline' && !deals.some((d) => d.lead_id === targetLead.id)) {
-      setDeals((prev) => [
-        {
-          id: `deal-${Date.now()}`,
-          lead_id: targetLead.id,
-          owner_id: targetLead.assigned_to || currentUser.id,
-          pipeline_stage: 'intro_meeting_done',
-          expected_revenue: 0,
-          frontend_link: null,
-          proposal_link: null,
-          created_at: new Date().toISOString(),
-        },
-        ...prev,
-      ]);
+      if (isSupabaseConfigured && supabase) {
+        const { data: newDeal } = await supabase
+          .from('pipeline_deals')
+          .insert({
+            lead_id: targetLead.id,
+            owner_id: targetLead.assigned_to || currentUser.id,
+            pipeline_stage: 'intro_meeting_done',
+            expected_revenue: 0,
+          })
+          .select('*')
+          .single();
+        if (newDeal) setDeals((prev) => [newDeal as PipelineDeal, ...prev]);
+      } else {
+        setDeals((prev) => [
+          {
+            id: `deal-${Date.now()}`,
+            lead_id: targetLead.id,
+            owner_id: targetLead.assigned_to || currentUser.id,
+            pipeline_stage: 'intro_meeting_done',
+            expected_revenue: 0,
+            frontend_link: null,
+            proposal_link: null,
+            created_at: new Date().toISOString(),
+          },
+          ...prev,
+        ]);
+      }
     }
     notify(`Updated ${targetLead.full_name} and logged activity.`);
   };
@@ -202,21 +258,42 @@ export function App() {
     }
   };
 
-  const handleAssignSelected = (leadIds: string[], repId: string) => {
+  const handleAssignSelected = async (leadIds: string[], repId: string) => {
     const rep = profiles.find((p) => p.id === repId);
     if (rep?.is_assignment_locked) {
       notify(`Blocked: ${rep.full_name} is locked due to accountability/conversion threshold.`);
       return;
     }
+    const assignedAt = new Date().toISOString();
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase
+        .from('leads')
+        .update({ assigned_to: repId, assigned_at: assignedAt })
+        .in('id', leadIds);
+      if (error) {
+        notify(`Assignment blocked: ${error.message}`);
+        return;
+      }
+    }
     setLeads((prev) =>
       prev.map((l) =>
-        leadIds.includes(l.id) ? { ...l, assigned_to: repId, assigned_at: new Date().toISOString() } : l
+        leadIds.includes(l.id) ? { ...l, assigned_to: repId, assigned_at: assignedAt } : l
       )
     );
     notify(`Assigned ${leadIds.length} lead(s) to ${rep?.full_name}.`);
   };
 
-  const handleOverrideLock = (repId: string) => {
+  const handleOverrideLock = async (repId: string) => {
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase.rpc('override_rep_lock', {
+        p_rep_id: repId,
+        p_reason: 'Manual manager override from ScalePods CRM',
+      });
+      if (error) {
+        notify(`Override failed: ${error.message}`);
+        return;
+      }
+    }
     setProfiles((prev) =>
       prev.map((p) =>
         p.id === repId ? { ...p, is_enrichment_locked: false, is_assignment_locked: false } : p
@@ -391,7 +468,17 @@ export function App() {
               leads={leads}
               deals={deals}
               onEditDeal={(deal) => setEditingDeal(deal)}
-              onMoveDealStage={(dealId: string, newStage: PipelineStage) => {
+              onMoveDealStage={async (dealId: string, newStage: PipelineStage) => {
+                if (isSupabaseConfigured && supabase) {
+                  const { error } = await supabase
+                    .from('pipeline_deals')
+                    .update({ pipeline_stage: newStage })
+                    .eq('id', dealId);
+                  if (error) {
+                    notify(`Failed to update deal stage: ${error.message}`);
+                    return;
+                  }
+                }
                 setDeals((prev) =>
                   prev.map((d) => (d.id === dealId ? { ...d, pipeline_stage: newStage } : d))
                 );
@@ -439,7 +526,17 @@ export function App() {
             <TargetsKraView
               currentUser={currentUser}
               profiles={profiles}
-              onUpdateTarget={(repId, newTarget) => {
+              onUpdateTarget={async (repId, newTarget) => {
+                if (isSupabaseConfigured && supabase) {
+                  const { error } = await supabase
+                    .from('profiles')
+                    .update({ conversion_target: newTarget })
+                    .eq('id', repId);
+                  if (error) {
+                    notify(`Failed to update target: ${error.message}`);
+                    return;
+                  }
+                }
                 setProfiles((prev) =>
                   prev.map((p) => (p.id === repId ? { ...p, conversion_target: newTarget } : p))
                 );
@@ -498,7 +595,22 @@ export function App() {
           deal={editingDeal}
           lead={leads.find((l) => l.id === editingDeal.lead_id)}
           onClose={() => setEditingDeal(null)}
-          onSave={(updated) => {
+          onSave={async (updated) => {
+            if (isSupabaseConfigured && supabase) {
+              const { error } = await supabase
+                .from('pipeline_deals')
+                .update({
+                  pipeline_stage: updated.pipeline_stage,
+                  expected_revenue: updated.expected_revenue,
+                  frontend_link: updated.frontend_link,
+                  proposal_link: updated.proposal_link,
+                })
+                .eq('id', updated.id);
+              if (error) {
+                notify(`Failed to save deal: ${error.message}`);
+                return;
+              }
+            }
             setDeals((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
             setEditingDeal(null);
             notify('Pipeline deal updated.');

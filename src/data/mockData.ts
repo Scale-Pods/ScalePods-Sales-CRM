@@ -4,7 +4,7 @@ export const INITIAL_PROFILES: Profile[] = [
   {
     id: 'mgr-adnan',
     full_name: 'Adnan Shaikh',
-    email: 'adnan@scalepods.ai',
+    email: 'adnan@scalepods.co',
     role: 'manager',
     enrichment_health: 100,
     conversion_target: 30,
@@ -16,7 +16,7 @@ export const INITIAL_PROFILES: Profile[] = [
   {
     id: 'lga-palki',
     full_name: 'Palki',
-    email: 'palki@scalepods.ai',
+    email: 'palki@scalepods.co',
     role: 'lead_gen_admin',
     enrichment_health: 100,
     conversion_target: 30,
@@ -28,7 +28,7 @@ export const INITIAL_PROFILES: Profile[] = [
   {
     id: 'rep-divit',
     full_name: 'Divit',
-    email: 'divit@scalepods.ai',
+    email: 'divit@scalepods.co',
     role: 'sales_rep',
     enrichment_health: 86,
     conversion_target: 30,
@@ -40,7 +40,7 @@ export const INITIAL_PROFILES: Profile[] = [
   {
     id: 'rep-rakshan',
     full_name: 'Rakshan',
-    email: 'rakshan@scalepods.ai',
+    email: 'rakshan@scalepods.co',
     role: 'sales_rep',
     enrichment_health: 36,
     conversion_target: 30,
@@ -52,7 +52,7 @@ export const INITIAL_PROFILES: Profile[] = [
   {
     id: 'rep-rohit',
     full_name: 'Rohit',
-    email: 'rohit@scalepods.ai',
+    email: 'rohit@scalepods.co',
     role: 'sales_rep',
     enrichment_health: 78,
     conversion_target: 30,
