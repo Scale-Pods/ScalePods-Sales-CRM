@@ -267,3 +267,14 @@ create policy "pipeline_update_policy" on public.pipeline_deals
 -- Lock Overrides: Manager only
 create policy "lock_overrides_manager" on public.lock_overrides
   for all using (public.current_user_role() = 'manager');
+
+-- ----------------------------------------------------------------------------
+-- 6. Explicit Role Grants (for Supabase REST / service_role & authenticated)
+-- ----------------------------------------------------------------------------
+grant usage on schema public to anon, authenticated, service_role;
+grant all on all tables in schema public to service_role;
+grant all on all sequences in schema public to service_role;
+grant execute on all functions in schema public to service_role;
+
+grant select, insert, update on public.profiles, public.leads, public.lead_activities, public.pipeline_deals, public.lock_overrides to authenticated;
+grant execute on function public.override_rep_lock(uuid, text) to authenticated;

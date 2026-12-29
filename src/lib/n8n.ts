@@ -17,10 +17,33 @@ async function postWebhook(path: string, payload: unknown) {
   return res.json().catch(() => ({ ok: true }));
 }
 
+export const n8nBaseUrl = N8N_BASE;
+
 export const n8nApi = {
   submitApolloLink: (apollo_url: string, country: string, industry: string) =>
     postWebhook('scalepods/apollo-ampleleads', { apollo_url, country, industry }),
 
   enrichLeads: (leads: Array<{ id: string; linkedin_url?: string | null; email?: string | null }>, enriched_by: string) =>
     postWebhook('scalepods/enrich-leads', { leads, enriched_by }),
+
+  sendTestAiBotLead: () =>
+    postWebhook('scalepods/ai-bot-leads', {
+      channel: 'whatsapp',
+      first_name: 'Aarav',
+      last_name: 'Mehta',
+      email: `aarav.${Date.now()}@acme-test.io`,
+      phone: '+919820012345',
+      company_name: 'Acme Corp',
+      country: 'India',
+    }),
+
+  sendTestWebsiteLead: () =>
+    postWebhook('scalepods/website-leads', {
+      name: 'Sophia Lee',
+      email: `sophia.${Date.now()}@growthlabs-test.co`,
+      phone: '+14155550199',
+      company: 'GrowthLabs',
+      country: 'USA',
+      page_url: 'https://scalepods.ai/contact',
+    }),
 };

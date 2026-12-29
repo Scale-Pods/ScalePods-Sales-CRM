@@ -30,10 +30,18 @@ export function ActivitiesView({ activities }: { activities: LeadActivity[] }) {
   );
 }
 
-export function IntegrationsView() {
+export function IntegrationsView({
+  webhookBaseUrl,
+  onTestAiBot,
+  onTestWebsite,
+}: {
+  webhookBaseUrl?: string;
+  onTestAiBot?: () => void;
+  onTestWebsite?: () => void;
+}) {
   const integrations = [
-    { name: 'Apollo → AmpleLeads (n8n)', status: 'Ready', desc: '24–48h lead scraping into master base' },
-    { name: 'Prospeo + Lusha Enrichment', status: 'Ready', desc: 'Primary Prospeo with Lusha fallback' },
+    { name: 'Apollo → AmpleLeads (n8n)', status: 'Ready', desc: '24–48h lead scraping into master base (Trigger from Leads → Submit Apollo Link)' },
+    { name: 'Prospeo + Lusha Enrichment', status: 'Ready', desc: 'Primary Prospeo with Lusha fallback (Trigger from Leads → Select → Enrich)' },
     { name: 'AI Bot (Voice / Email / WhatsApp)', status: 'Ready', desc: 'Webhook ingestion to ai_bot leads' },
     { name: 'Meta Lead Ads (Graph API)', status: 'Ready', desc: 'Real-time leadgen webhook ingestion' },
     { name: 'Website SEO Forms', status: 'Ready', desc: 'Direct form webhook ingestion' },
@@ -41,13 +49,42 @@ export function IntegrationsView() {
   ];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <div>
-        <h1 className="text-xl font-bold text-slate-900">Integrations & n8n Workflows</h1>
+        <h1 className="text-xl font-bold text-slate-900">Integrations &amp; n8n Workflows</h1>
         <p className="text-xs text-slate-500">
-          Import the JSON workflows from the <code>n8n/</code> folder into your Hostinger n8n instance.
+          Import <code>n8n/scalepods_crm_master_workflow.json</code> into your Hostinger n8n instance and set{' '}
+          <code>VITE_N8N_WEBHOOK_BASE_URL</code> in <code>.env</code>.
         </p>
       </div>
+
+      <div className="bg-white border border-slate-200/80 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="text-xs">
+          <div className="font-semibold text-slate-900">Configured Webhook Base URL</div>
+          <div className="text-slate-500 font-mono mt-0.5">
+            {webhookBaseUrl || 'Not set (Demo Mode)'}
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {onTestAiBot && (
+            <button
+              onClick={onTestAiBot}
+              className="px-3 py-1.5 rounded-xl bg-purple-600 text-white text-xs font-semibold hover:bg-purple-700"
+            >
+              Send Test AI Bot Lead
+            </button>
+          )}
+          {onTestWebsite && (
+            <button
+              onClick={onTestWebsite}
+              className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
+            >
+              Send Test Website Lead
+            </button>
+          )}
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {integrations.map((item) => (
           <div key={item.name} className="bg-white border border-slate-200 rounded-xl p-4 flex items-start justify-between">

@@ -7,7 +7,7 @@ import { PipelineDealModal } from './components/PipelineDealModal';
 import { Sidebar } from './components/Sidebar';
 import { AppNotification, TopBar } from './components/TopBar';
 import { INITIAL_ACTIVITIES, INITIAL_LEADS, INITIAL_PIPELINE_DEALS, INITIAL_PROFILES } from './data/mockData';
-import { n8nApi } from './lib/n8n';
+import { n8nApi, n8nBaseUrl } from './lib/n8n';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { DashboardView } from './pages/DashboardView';
 import { FunnelMeetingsView } from './pages/FunnelMeetingsView';
@@ -185,16 +185,21 @@ export function App() {
   };
 
   const handleEnrichSelected = async (leadIds: string[]) => {
+    if (!currentUser) return;
     const selected = leads.filter((l) => leadIds.includes(l.id));
-    await n8nApi.enrichLeads(selected, currentUser.id).catch(() => null);
-    setLeads((prev) =>
-      prev.map((l) =>
-        leadIds.includes(l.id)
-          ? { ...l, is_enriched: true, enrichment_provider: 'prospeo', enriched_at: new Date().toISOString() }
-          : l
-      )
-    );
-    notify(`Triggered Prospeo/Lusha enrichment for ${leadIds.length} lead(s).`);
+    try {
+      await n8nApi.enrichLeads(selected, currentUser.id);
+      setLeads((prev) =>
+        prev.map((l) =>
+          leadIds.includes(l.id)
+            ? { ...l, is_enriched: true, enrichment_provider: 'prospeo', enriched_at: new Date().toISOString() }
+            : l
+        )
+      );
+      notify(`Triggered Prospeo/Lusha enrichment for ${leadIds.length} lead(s).`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Enrichment webhook failed.');
+    }
   };
 
   const handleAssignSelected = (leadIds: string[], repId: string) => {
@@ -356,8 +361,12 @@ export function App() {
               onEnrichSelected={handleEnrichSelected}
               onAssignSelected={handleAssignSelected}
               onSubmitApolloLink={async (url, country, industry) => {
-                await n8nApi.submitApolloLink(url, country, industry).catch(() => null);
-                notify('Apollo link sent to n8n AmpleLeads workflow (24–48h processing).');
+                try {
+                  await n8nApi.submitApolloLink(url, country, industry);
+                  notify('Apollo link sent to n8n AmpleLeads workflow (24–48h processing).');
+                } catch (err) {
+                  notify(err instanceof Error ? err.message : 'Apollo webhook failed.');
+                }
               }}
             />
           )}
@@ -403,7 +412,27 @@ export function App() {
           )}
 
           {safeSection === 'activities' && <ActivitiesView activities={activities} />}
-          {safeSection === 'integrations' && <IntegrationsView />}
+          {safeSection === 'integrations' && (
+            <IntegrationsView
+              webhookBaseUrl={n8nBaseUrl}
+              onTestAiBot={async () => {
+                try {
+                  await n8nApi.sendTestAiBotLead();
+                  notify('Sent test AI Bot lead to n8n!');
+                } catch (err) {
+                  notify(err instanceof Error ? err.message : 'AI Bot webhook failed.');
+                }
+              }}
+              onTestWebsite={async () => {
+                try {
+                  await n8nApi.sendTestWebsiteLead();
+                  notify('Sent test Website lead to n8n!');
+                } catch (err) {
+                  notify(err instanceof Error ? err.message : 'Website webhook failed.');
+                }
+              }}
+            />
+          )}
           {safeSection === 'revenue' && <RevenueView leads={leads} deals={deals} />}
           {safeSection === 'reports' && <ReportsView profiles={profiles} leads={leads} deals={deals} />}
           {safeSection === 'targets_kra' && (

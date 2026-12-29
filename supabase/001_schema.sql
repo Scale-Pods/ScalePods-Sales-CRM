@@ -115,9 +115,10 @@ create table if not exists public.leads (
   updated_at timestamptz not null default now()
 );
 
--- Deduplication partial unique indexes
+-- Deduplication unique indexes (?on_conflict=email requires a non-partial unique index on email)
+drop index if exists public.idx_leads_unique_email;
 create unique index if not exists idx_leads_unique_email
-  on public.leads (lower(email)) where email is not null and email <> '';
+  on public.leads (email);
 create unique index if not exists idx_leads_unique_linkedin
   on public.leads (lower(linkedin_url)) where linkedin_url is not null and linkedin_url <> '';
 create unique index if not exists idx_leads_unique_phone
