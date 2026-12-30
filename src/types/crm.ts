@@ -86,10 +86,28 @@ export interface PipelineDeal {
   owner_id: string;
   pipeline_stage: PipelineStage;
   expected_revenue: number;
+  final_pricing?: number | null;
   frontend_link?: string | null;
   proposal_link?: string | null;
   pricing_finalized_by?: string | null;
   last_nudge_at?: string | null;
+  created_at: string;
+}
+
+export interface CrmSettings {
+  id: number;
+  inactivity_days: number;
+  inactive_ratio_threshold: number;
+  health_lock_threshold: number;
+  default_conversion_target: number;
+  proposal_nudge_hours: number;
+}
+
+export interface LockOverride {
+  id: string;
+  rep_id: string;
+  overridden_by: string;
+  reason: string;
   created_at: string;
 }
 

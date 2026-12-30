@@ -18,7 +18,7 @@ import { ActivitiesView, IntegrationsView } from './pages/PlaceholderViews';
 import { ReportsView, RevenueView } from './pages/RevenueReportsView';
 import { SettingsView, TargetsKraView } from './pages/TargetsSettingsView';
 import { TeamAccountabilityView } from './pages/TeamAccountabilityView';
-import { ActivityType, Lead, LeadActivity, LeadOutcome, NavSection, PipelineDeal, PipelineStage, Profile, UserRole } from './types/crm';
+import { ActivityType, CrmSettings, Lead, LeadActivity, LeadOutcome, LockOverride, NavSection, PipelineDeal, PipelineStage, Profile, UserRole } from './types/crm';
 
 const ROLE_ALLOWED_SECTIONS: Record<UserRole, NavSection[]> = {
   manager: [
@@ -37,6 +37,15 @@ export function App() {
   const [leads, setLeads] = useState<Lead[]>(isSupabaseConfigured ? [] : INITIAL_LEADS);
   const [activities, setActivities] = useState<LeadActivity[]>(isSupabaseConfigured ? [] : INITIAL_ACTIVITIES);
   const [deals, setDeals] = useState<PipelineDeal[]>(isSupabaseConfigured ? [] : INITIAL_PIPELINE_DEALS);
+  const [overrides, setOverrides] = useState<LockOverride[]>([]);
+  const [crmSettings, setCrmSettings] = useState<CrmSettings>({
+    id: 1,
+    inactivity_days: 7,
+    inactive_ratio_threshold: 30,
+    health_lock_threshold: 40,
+    default_conversion_target: 30,
+    proposal_nudge_hours: 24,
+  });
   const [searchQuery, setSearchQuery] = useState('');
   const [toast, setToast] = useState<string | null>(null);
 
@@ -63,10 +72,11 @@ export function App() {
       setAuthChecking(false);
       return;
     }
+    const client = supabase;
 
-    supabase.auth.getSession().then(async ({ data }) => {
+    client.auth.getSession().then(async ({ data }) => {
       if (data.session?.user) {
-        const { data: profile } = await supabase
+        const { data: profile } = await client
           .from('profiles')
           .select('*')
           .eq('id', data.session.user.id)
@@ -79,19 +89,24 @@ export function App() {
 
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase || !currentUser) return;
+    const client = supabase;
 
     const loadLiveData = async () => {
-      const [profRes, leadsRes, actRes, dealsRes] = await Promise.all([
-        supabase.from('profiles').select('*').order('full_name'),
-        supabase.from('leads').select('*').order('created_at', { ascending: false }),
-        supabase.from('lead_activities').select('*').order('created_at', { ascending: false }).limit(200),
-        supabase.from('pipeline_deals').select('*').order('created_at', { ascending: false }),
+      const [profRes, leadsRes, actRes, dealsRes, ovRes, setRes] = await Promise.all([
+        client.from('profiles').select('*').order('full_name'),
+        client.from('leads').select('*').order('created_at', { ascending: false }),
+        client.from('lead_activities').select('*').order('created_at', { ascending: false }).limit(200),
+        client.from('pipeline_deals').select('*').order('created_at', { ascending: false }),
+        client.from('lock_overrides').select('*').order('created_at', { ascending: false }).limit(50),
+        client.from('crm_settings').select('*').eq('id', 1).maybeSingle(),
       ]);
 
       if (profRes.data) setProfiles(profRes.data as Profile[]);
       if (leadsRes.data) setLeads(leadsRes.data as Lead[]);
       if (actRes.data) setActivities(actRes.data as LeadActivity[]);
       if (dealsRes.data) setDeals(dealsRes.data as PipelineDeal[]);
+      if (ovRes.data) setOverrides(ovRes.data as LockOverride[]);
+      if (setRes.data) setCrmSettings(setRes.data as CrmSettings);
     };
 
     loadLiveData();
@@ -283,11 +298,12 @@ export function App() {
     notify(`Assigned ${leadIds.length} lead(s) to ${rep?.full_name}.`);
   };
 
-  const handleOverrideLock = async (repId: string) => {
+  const handleOverrideLock = async (repId: string, reason: string) => {
+    if (!currentUser) return;
     if (isSupabaseConfigured && supabase) {
       const { error } = await supabase.rpc('override_rep_lock', {
         p_rep_id: repId,
-        p_reason: 'Manual manager override from ScalePods CRM',
+        p_reason: reason,
       });
       if (error) {
         notify(`Override failed: ${error.message}`);
@@ -299,6 +315,16 @@ export function App() {
         p.id === repId ? { ...p, is_enrichment_locked: false, is_assignment_locked: false } : p
       )
     );
+    setOverrides((prev) => [
+      {
+        id: `ov-${Date.now()}`,
+        rep_id: repId,
+        overridden_by: currentUser.id,
+        reason,
+        created_at: new Date().toISOString(),
+      },
+      ...prev,
+    ]);
     notify('Manager manual override applied. Rep unlocked.');
   };
 
@@ -494,6 +520,7 @@ export function App() {
             <TeamAccountabilityView
               currentUser={currentUser}
               profiles={profiles}
+              overrides={overrides}
               onOverrideLock={handleOverrideLock}
             />
           )}
@@ -502,6 +529,14 @@ export function App() {
           {safeSection === 'integrations' && (
             <IntegrationsView
               webhookBaseUrl={n8nBaseUrl}
+              onSyncSheets={async () => {
+                try {
+                  await n8nApi.syncGoogleSheets();
+                  notify('Google Master Sheet sync triggered in n8n!');
+                } catch (err) {
+                  notify(err instanceof Error ? err.message : 'Google Sheets sync failed.');
+                }
+              }}
               onTestAiBot={async () => {
                 try {
                   await n8nApi.sendTestAiBotLead();
@@ -547,6 +582,28 @@ export function App() {
           {safeSection === 'settings' && (
             <SettingsView
               profiles={profiles}
+              settings={crmSettings}
+              onSaveSettings={async (updated) => {
+                if (isSupabaseConfigured && supabase) {
+                  const { error } = await supabase
+                    .from('crm_settings')
+                    .update({
+                      inactivity_days: updated.inactivity_days,
+                      inactive_ratio_threshold: updated.inactive_ratio_threshold,
+                      health_lock_threshold: updated.health_lock_threshold,
+                      default_conversion_target: updated.default_conversion_target,
+                      proposal_nudge_hours: updated.proposal_nudge_hours,
+                      updated_by: currentUser.id,
+                    })
+                    .eq('id', 1);
+                  if (error) {
+                    notify(`Failed to save settings: ${error.message}`);
+                    return;
+                  }
+                }
+                setCrmSettings(updated);
+                notify('Accountability settings saved.');
+              }}
               onAddRep={(fullName, email) => {
                 const newRep: Profile = {
                   id: `rep-${Date.now()}`,
@@ -602,6 +659,7 @@ export function App() {
                 .update({
                   pipeline_stage: updated.pipeline_stage,
                   expected_revenue: updated.expected_revenue,
+                  final_pricing: updated.final_pricing,
                   frontend_link: updated.frontend_link,
                   proposal_link: updated.proposal_link,
                 })

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ShieldCheck, Target, UserPlus } from 'lucide-react';
-import { Profile } from '../types/crm';
+import { CrmSettings, Profile } from '../types/crm';
 
 export function TargetsKraView({
   currentUser,
@@ -19,7 +19,7 @@ export function TargetsKraView({
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-xl font-bold tracking-tight text-slate-900">Targets & KRA</h1>
+        <h1 className="text-xl font-bold tracking-tight text-slate-900">Targets &amp; KRA</h1>
         <p className="text-xs text-slate-500 mt-0.5">
           Variable conversion target (default 30%). Reps below target are automatically blocked from new lead assignments.
         </p>
@@ -85,21 +85,26 @@ export function TargetsKraView({
 
 export function SettingsView({
   profiles,
+  settings,
+  onSaveSettings,
   onAddRep,
 }: {
   profiles: Profile[];
+  settings: CrmSettings;
+  onSaveSettings: (updated: CrmSettings) => void;
   onAddRep: (fullName: string, email: string) => void;
 }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [form, setForm] = useState<CrmSettings>(settings);
   const reps = profiles.filter((p) => p.role === 'sales_rep');
 
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-xl font-bold tracking-tight text-slate-900">Workspace & Accountability Settings</h1>
+        <h1 className="text-xl font-bold tracking-tight text-slate-900">Workspace &amp; Accountability Settings</h1>
         <p className="text-xs text-slate-500 mt-0.5">
-          Scale your sales team (3 → 5–10 reps) and review active accountability thresholds.
+          Scale your sales team (3 → 5–10 reps) and adjust accountability thresholds without code changes.
         </p>
       </div>
 
@@ -143,17 +148,75 @@ export function SettingsView({
           </form>
         </div>
 
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 space-y-3 shadow-xs">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            onSaveSettings(form);
+          }}
+          className="bg-white border border-slate-200/80 rounded-2xl p-5 space-y-4 shadow-xs"
+        >
           <div className="flex items-center gap-2 font-semibold text-sm text-slate-900">
-            <ShieldCheck className="w-4 h-4 text-emerald-600" /> Active Accountability Rules (Postgres + n8n)
+            <ShieldCheck className="w-4 h-4 text-emerald-600" /> Accountability &amp; Reminder Thresholds
           </div>
-          <ul className="text-xs text-slate-600 space-y-2 list-disc pl-4">
-            <li><strong>7-Day Inactivity:</strong> Enriched leads with zero activity for 7 days are flagged inactive.</li>
-            <li><strong>30% Ratio Drop:</strong> If inactive enriched ratio exceeds 30%, rep Enrichment Health drops.</li>
-            <li><strong>40% Auto-Lock:</strong> If Enrichment Health falls below 40%, enrichment &amp; assignment lock automatically.</li>
-            <li><strong>Mandatory Gate:</strong> Every lead update requires both Next Follow-Up Date and Notes/Comment.</li>
-          </ul>
-        </div>
+
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <div>
+              <label className="block font-medium text-slate-600 mb-1">Inactivity Window (Days)</label>
+              <input
+                type="number"
+                min={1}
+                value={form.inactivity_days}
+                onChange={(e) => setForm({ ...form, inactivity_days: Number(e.target.value) || 7 })}
+                className="w-full border border-slate-200 rounded-xl px-3 py-2 font-semibold"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-slate-600 mb-1">Inactive Ratio Drop (%)</label>
+              <input
+                type="number"
+                min={5}
+                max={100}
+                value={form.inactive_ratio_threshold}
+                onChange={(e) =>
+                  setForm({ ...form, inactive_ratio_threshold: Number(e.target.value) || 30 })
+                }
+                className="w-full border border-slate-200 rounded-xl px-3 py-2 font-semibold"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-slate-600 mb-1">Health Auto-Lock (%)</label>
+              <input
+                type="number"
+                min={5}
+                max={100}
+                value={form.health_lock_threshold}
+                onChange={(e) =>
+                  setForm({ ...form, health_lock_threshold: Number(e.target.value) || 40 })
+                }
+                className="w-full border border-slate-200 rounded-xl px-3 py-2 font-semibold"
+              />
+            </div>
+            <div>
+              <label className="block font-medium text-slate-600 mb-1">Proposal Nudge (Hours)</label>
+              <input
+                type="number"
+                min={1}
+                value={form.proposal_nudge_hours}
+                onChange={(e) =>
+                  setForm({ ...form, proposal_nudge_hours: Number(e.target.value) || 24 })
+                }
+                className="w-full border border-slate-200 rounded-xl px-3 py-2 font-semibold"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+          >
+            Save Accountability Settings
+          </button>
+        </form>
       </div>
     </div>
   );

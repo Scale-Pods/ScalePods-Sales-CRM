@@ -46,4 +46,6 @@ export const n8nApi = {
       country: 'USA',
       page_url: 'https://scalepods.ai/contact',
     }),
+
+  syncGoogleSheets: () => postWebhook('scalepods/sync-sheets', { triggered_at: new Date().toISOString() }),
 };

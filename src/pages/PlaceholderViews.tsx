@@ -31,15 +31,17 @@ export function ActivitiesView({ activities }: { activities: LeadActivity[] }) {
 }
 
 export function IntegrationsView({
-  webhookBaseUrl,
   onTestAiBot,
   onTestWebsite,
+  onSyncSheets,
 }: {
   webhookBaseUrl?: string;
   onTestAiBot?: () => void;
   onTestWebsite?: () => void;
+  onSyncSheets?: () => void;
 }) {
   const integrations = [
+    { name: 'Google Master Sheet Sync', status: 'Ready', desc: 'Imports leads from Palki Master Sheet into Supabase' },
     { name: 'Apollo → AmpleLeads (n8n)', status: 'Ready', desc: '24–48h lead scraping into master base (Trigger from Leads → Submit Apollo Link)' },
     { name: 'Prospeo + Lusha Enrichment', status: 'Ready', desc: 'Primary Prospeo with Lusha fallback (Trigger from Leads → Select → Enrich)' },
     { name: 'AI Bot (Voice / Email / WhatsApp)', status: 'Ready', desc: 'Webhook ingestion to ai_bot leads' },
@@ -50,26 +52,26 @@ export function IntegrationsView({
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-bold text-slate-900">Integrations &amp; n8n Workflows</h1>
-        <p className="text-xs text-slate-500">
-          Import <code>n8n/scalepods_crm_master_workflow.json</code> into your Hostinger n8n instance and set{' '}
-          <code>VITE_N8N_WEBHOOK_BASE_URL</code> in <code>.env</code>.
-        </p>
-      </div>
-
-      <div className="bg-white border border-slate-200/80 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="text-xs">
-          <div className="font-semibold text-slate-900">Configured Webhook Base URL</div>
-          <div className="text-slate-500 font-mono mt-0.5">
-            {webhookBaseUrl || 'Not set (Demo Mode)'}
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">Integrations &amp; Automations</h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Connected lead-source pipelines, Google Master Sheet sync, enrichment providers, and scheduled bots.
+          </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {onSyncSheets && (
+            <button
+              onClick={onSyncSheets}
+              className="px-3.5 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 shadow-xs"
+            >
+              Sync Google Master Sheet
+            </button>
+          )}
           {onTestAiBot && (
             <button
               onClick={onTestAiBot}
-              className="px-3 py-1.5 rounded-xl bg-purple-600 text-white text-xs font-semibold hover:bg-purple-700"
+              className="px-3.5 py-2 rounded-xl bg-purple-600 text-white text-xs font-semibold hover:bg-purple-700 shadow-xs"
             >
               Send Test AI Bot Lead
             </button>
@@ -77,7 +79,7 @@ export function IntegrationsView({
           {onTestWebsite && (
             <button
               onClick={onTestWebsite}
-              className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
+              className="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 shadow-xs"
             >
               Send Test Website Lead
             </button>
