@@ -1,4 +1,4 @@
-import { Calendar, ExternalLink, Mail, MessageSquare, PhoneCall, Sparkles, X } from 'lucide-react';
+import { Calendar, ExternalLink, Mail, MessageSquare, PhoneCall, PhoneForwarded, Send, Sparkles, X } from 'lucide-react';
 import { Lead, LeadActivity, Profile } from '../types/crm';
 
 interface LeadDetailDrawerProps {
@@ -7,6 +7,8 @@ interface LeadDetailDrawerProps {
   activities: LeadActivity[];
   onClose: () => void;
   onLogActivity: (lead: Lead) => void;
+  onSendWhatsApp?: (lead: Lead) => void;
+  onTriggerDialnexa?: (lead: Lead) => void;
 }
 
 export function LeadDetailDrawer({
@@ -15,6 +17,8 @@ export function LeadDetailDrawer({
   activities,
   onClose,
   onLogActivity,
+  onSendWhatsApp,
+  onTriggerDialnexa,
 }: LeadDetailDrawerProps) {
   const leadActivities = activities.filter((a) => a.lead_id === lead.id);
 
@@ -56,14 +60,32 @@ export function LeadDetailDrawer({
               </a>
             )}
             {lead.phone && (
-              <a
-                href={`https://wa.me/${lead.phone.replace(/[^0-9]/g, '')}`}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50/50 text-xs font-medium text-emerald-700 hover:bg-emerald-50"
-              >
-                <MessageSquare className="w-3.5 h-3.5" /> WhatsApp ({lead.phone})
-              </a>
+              <>
+                <a
+                  href={`https://wa.me/${lead.phone.replace(/[^0-9]/g, '')}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50/50 text-xs font-medium text-emerald-700 hover:bg-emerald-50"
+                >
+                  <MessageSquare className="w-3.5 h-3.5" /> WhatsApp ({lead.phone})
+                </a>
+                {onSendWhatsApp && (
+                  <button
+                    onClick={() => onSendWhatsApp(lead)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-300 bg-emerald-600 text-xs font-semibold text-white hover:bg-emerald-700"
+                  >
+                    <Send className="w-3.5 h-3.5" /> Send WA Template (n8n)
+                  </button>
+                )}
+                {onTriggerDialnexa && (
+                  <button
+                    onClick={() => onTriggerDialnexa(lead)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-violet-300 bg-violet-600 text-xs font-semibold text-white hover:bg-violet-700"
+                  >
+                    <PhoneForwarded className="w-3.5 h-3.5" /> Dialnexa AI Call
+                  </button>
+                )}
+              </>
             )}
             {lead.linkedin_url && (
               <a

@@ -1,15 +1,17 @@
 import { useState } from 'react';
-import { Clock, Download, ExternalLink, Link2, Mail, MessageSquare, PhoneCall, Sparkles, UserPlus, Zap } from 'lucide-react';
-import { Lead, LeadSource, Profile } from '../types/crm';
+import { Clock, Download, ExternalLink, Layers, Link2, Mail, MessageSquare, PhoneCall, PhoneForwarded, Sparkles, UserPlus, Zap } from 'lucide-react';
+import { ApolloBatch, Lead, LeadSource, Profile } from '../types/crm';
 
 interface LeadsViewProps {
   currentUser: Profile;
   profiles: Profile[];
   leads: Lead[];
+  apolloBatches?: ApolloBatch[];
   initialTab?: 'all' | 'enriched';
   searchQuery: string;
   onSelectLead?: (lead: Lead) => void;
   onLogActivity: (lead: Lead) => void;
+  onTriggerDialnexa?: (lead: Lead) => void;
   onStartCallQueue?: (leads: Lead[]) => void;
   onExportCsv?: (leads: Lead[]) => void;
   onEnrichSelected: (leadIds: string[]) => void;
@@ -31,10 +33,12 @@ export function LeadsView({
   currentUser,
   profiles,
   leads,
+  apolloBatches = [],
   initialTab = 'all',
   searchQuery,
   onSelectLead,
   onLogActivity,
+  onTriggerDialnexa,
   onStartCallQueue,
   onExportCsv,
   onEnrichSelected,
@@ -46,6 +50,7 @@ export function LeadsView({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [assignRepId, setAssignRepId] = useState('');
   const [apolloOpen, setApolloOpen] = useState(false);
+  const [batchesOpen, setBatchesOpen] = useState(false);
   const [apolloUrl, setApolloUrl] = useState('');
   const [apolloCountry, setApolloCountry] = useState('');
   const [apolloIndustry, setApolloIndustry] = useState('');
@@ -127,16 +132,62 @@ export function LeadsView({
             </button>
           )}
           {canManage && (
-            <button
-              onClick={() => setApolloOpen((v) => !v)}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 shadow-xs transition-colors"
-            >
-              <Link2 className="w-4 h-4" />
-              Submit Apollo Link
-            </button>
+            <>
+              <button
+                onClick={() => setBatchesOpen((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition-colors"
+              >
+                <Layers className="w-3.5 h-3.5" /> Batches ({apolloBatches.length})
+              </button>
+              <button
+                onClick={() => setApolloOpen((v) => !v)}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 shadow-xs transition-colors"
+              >
+                <Link2 className="w-4 h-4" />
+                Submit Apollo Link
+              </button>
+            </>
           )}
         </div>
       </div>
+
+      {batchesOpen && canManage && (
+        <div className="bg-white border border-slate-200/80 rounded-2xl p-4 space-y-3 shadow-xs">
+          <div className="text-xs font-bold text-slate-900">Submitted Apollo / AmpleLeads Batches (24–48h)</div>
+          {apolloBatches.length === 0 ? (
+            <div className="text-xs text-slate-400">No Apollo batches submitted yet.</div>
+          ) : (
+            <div className="divide-y divide-slate-100 text-xs">
+              {apolloBatches.map((b) => {
+                const ageHrs = (Date.now() - new Date(b.created_at).getTime()) / (1000 * 60 * 60);
+                const isDelayed = b.status === 'delayed' || (b.status === 'processing' && ageHrs > 48);
+                return (
+                  <div key={b.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                    <div className="truncate max-w-md">
+                      <span className="font-semibold text-slate-800">{b.country || 'Global'}</span> •{' '}
+                      <span className="text-slate-500">{b.apollo_url}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-slate-500">{b.lead_count} leads</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-semibold capitalize ${
+                          isDelayed
+                            ? 'bg-rose-100 text-rose-700'
+                            : b.status === 'delivered'
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : 'bg-amber-50 text-amber-700'
+                        }`}
+                      >
+                        {isDelayed ? 'Delayed >48h' : b.status}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Saved Smart Views */}
       <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -412,6 +463,15 @@ export function LeadsView({
                           >
                             <ExternalLink className="w-3.5 h-3.5" />
                           </a>
+                        )}
+                        {lead.phone && onTriggerDialnexa && (
+                          <button
+                            onClick={() => onTriggerDialnexa(lead)}
+                            className="p-1.5 rounded-lg border border-violet-200 text-violet-600 hover:bg-violet-50 transition-colors"
+                            title="Trigger Dialnexa AI Call"
+                          >
+                            <PhoneForwarded className="w-3.5 h-3.5" />
+                          </button>
                         )}
                         <button
                           onClick={() => onLogActivity(lead)}

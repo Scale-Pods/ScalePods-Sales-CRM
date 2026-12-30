@@ -48,4 +48,10 @@ export const n8nApi = {
     }),
 
   syncGoogleSheets: () => postWebhook('scalepods/sync-sheets', { triggered_at: new Date().toISOString() }),
+
+  sendWhatsAppFollowUp: (phone: string, name: string, message: string, link?: string) =>
+    postWebhook('scalepods/send-whatsapp', { phone, name, message, link }),
+
+  triggerDialnexaCall: (phone: string, name: string, lead_id: string) =>
+    postWebhook('scalepods/dialnexa-call', { phone, name, lead_id }),
 };

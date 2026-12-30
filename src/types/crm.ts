@@ -111,6 +111,18 @@ export interface LockOverride {
   created_at: string;
 }
 
+export interface ApolloBatch {
+  id: string;
+  apollo_url: string;
+  country?: string | null;
+  industry?: string | null;
+  lead_count: number;
+  status: 'processing' | 'delivered' | 'delayed';
+  submitted_by?: string | null;
+  created_at: string;
+  delivered_at?: string | null;
+}
+
 export type NavSection =
   | 'dashboard'
   | 'leads'

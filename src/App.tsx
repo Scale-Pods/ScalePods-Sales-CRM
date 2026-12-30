@@ -18,7 +18,7 @@ import { ActivitiesView, IntegrationsView } from './pages/PlaceholderViews';
 import { ReportsView, RevenueView } from './pages/RevenueReportsView';
 import { SettingsView, TargetsKraView } from './pages/TargetsSettingsView';
 import { TeamAccountabilityView } from './pages/TeamAccountabilityView';
-import { ActivityType, CrmSettings, Lead, LeadActivity, LeadOutcome, LockOverride, NavSection, PipelineDeal, PipelineStage, Profile, UserRole } from './types/crm';
+import { ActivityType, ApolloBatch, CrmSettings, Lead, LeadActivity, LeadOutcome, LockOverride, NavSection, PipelineDeal, PipelineStage, Profile, UserRole } from './types/crm';
 
 const ROLE_ALLOWED_SECTIONS: Record<UserRole, NavSection[]> = {
   manager: [
@@ -37,6 +37,7 @@ export function App() {
   const [leads, setLeads] = useState<Lead[]>(isSupabaseConfigured ? [] : INITIAL_LEADS);
   const [activities, setActivities] = useState<LeadActivity[]>(isSupabaseConfigured ? [] : INITIAL_ACTIVITIES);
   const [deals, setDeals] = useState<PipelineDeal[]>(isSupabaseConfigured ? [] : INITIAL_PIPELINE_DEALS);
+  const [apolloBatches, setApolloBatches] = useState<ApolloBatch[]>([]);
   const [overrides, setOverrides] = useState<LockOverride[]>([]);
   const [crmSettings, setCrmSettings] = useState<CrmSettings>({
     id: 1,
@@ -92,13 +93,14 @@ export function App() {
     const client = supabase;
 
     const loadLiveData = async () => {
-      const [profRes, leadsRes, actRes, dealsRes, ovRes, setRes] = await Promise.all([
+      const [profRes, leadsRes, actRes, dealsRes, ovRes, setRes, batchRes] = await Promise.all([
         client.from('profiles').select('*').order('full_name'),
         client.from('leads').select('*').order('created_at', { ascending: false }),
         client.from('lead_activities').select('*').order('created_at', { ascending: false }).limit(200),
         client.from('pipeline_deals').select('*').order('created_at', { ascending: false }),
         client.from('lock_overrides').select('*').order('created_at', { ascending: false }).limit(50),
         client.from('crm_settings').select('*').eq('id', 1).maybeSingle(),
+        client.from('apollo_batches').select('*').order('created_at', { ascending: false }).limit(25),
       ]);
 
       if (profRes.data) setProfiles(profRes.data as Profile[]);
@@ -107,6 +109,7 @@ export function App() {
       if (dealsRes.data) setDeals(dealsRes.data as PipelineDeal[]);
       if (ovRes.data) setOverrides(ovRes.data as LockOverride[]);
       if (setRes.data) setCrmSettings(setRes.data as CrmSettings);
+      if (batchRes.data) setApolloBatches(batchRes.data as ApolloBatch[]);
     };
 
     loadLiveData();
@@ -328,6 +331,37 @@ export function App() {
     notify('Manager manual override applied. Rep unlocked.');
   };
 
+  const handleTriggerDialnexa = async (lead: Lead) => {
+    if (!lead.phone) {
+      notify('Lead has no phone number for Dialnexa call.');
+      return;
+    }
+    try {
+      await n8nApi.triggerDialnexaCall(lead.phone, lead.full_name, lead.id);
+      notify(`Dialnexa AI call triggered for ${lead.full_name}.`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Dialnexa call failed.');
+    }
+  };
+
+  const handleSendWhatsApp = async (lead: Lead) => {
+    if (!lead.phone) {
+      notify('Lead has no phone number for WhatsApp.');
+      return;
+    }
+    try {
+      await n8nApi.sendWhatsAppFollowUp(
+        lead.phone,
+        lead.full_name,
+        `Hi ${lead.first_name || lead.full_name}, following up from ScalePods.`,
+        'https://scalepods.co'
+      );
+      notify(`WhatsApp template sent to ${lead.full_name}.`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'WhatsApp send failed.');
+    }
+  };
+
   const handleSignOut = async () => {
     if (isSupabaseConfigured && supabase) {
       await supabase.auth.signOut();
@@ -455,10 +489,12 @@ export function App() {
               currentUser={currentUser}
               profiles={profiles}
               leads={leads}
+              apolloBatches={apolloBatches}
               initialTab={safeSection === 'enriched_leads' ? 'enriched' : 'all'}
               searchQuery={searchQuery}
               onSelectLead={(lead) => setSelectedLead(lead)}
               onLogActivity={(lead) => setActivityModal({ lead })}
+              onTriggerDialnexa={handleTriggerDialnexa}
               onStartCallQueue={(queue) => setCallQueueLeads(queue)}
               onExportCsv={(rows) => exportLeadsCsv(rows)}
               onEnrichSelected={handleEnrichSelected}
@@ -466,6 +502,33 @@ export function App() {
               onSubmitApolloLink={async (url, country, industry) => {
                 try {
                   await n8nApi.submitApolloLink(url, country, industry);
+                  if (isSupabaseConfigured && supabase) {
+                    const { data: batch } = await supabase
+                      .from('apollo_batches')
+                      .insert({
+                        apollo_url: url,
+                        country: country || null,
+                        industry: industry || null,
+                        submitted_by: currentUser.id,
+                      })
+                      .select('*')
+                      .single();
+                    if (batch) setApolloBatches((prev) => [batch as ApolloBatch, ...prev]);
+                  } else {
+                    setApolloBatches((prev) => [
+                      {
+                        id: `batch-${Date.now()}`,
+                        apollo_url: url,
+                        country: country || null,
+                        industry: industry || null,
+                        lead_count: 0,
+                        status: 'processing',
+                        submitted_by: currentUser.id,
+                        created_at: new Date().toISOString(),
+                      },
+                      ...prev,
+                    ]);
+                  }
                   notify('Apollo link sent to n8n AmpleLeads workflow (24–48h processing).');
                 } catch (err) {
                   notify(err instanceof Error ? err.message : 'Apollo webhook failed.');
@@ -635,6 +698,8 @@ export function App() {
             setSelectedLead(null);
             setActivityModal({ lead });
           }}
+          onSendWhatsApp={handleSendWhatsApp}
+          onTriggerDialnexa={handleTriggerDialnexa}
         />
       )}
 
